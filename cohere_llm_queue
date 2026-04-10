@@ -1,0 +1,73 @@
+"""
+    LLM Rate Limited Cohere Client
+
+    This module handles API rate limiting for Cohere LLM calls.
+    It ensures that even if high number of requests come in,
+    they are processed in a controlled manner without exceeding
+    the API limit (10 requests per minute).
+
+    It uses a simple queue-based approach to manage incoming requests.
+    Author: Arpit, kumararpit0077@gmail.com
+"""
+
+import cohere
+import time
+from collections import deque
+
+
+class LLM:
+    """
+        A rate-limited wrapper around Cohere's chat API.
+    """
+
+    def __init__(self, api_key: str):
+        """
+            Initialize the Cohere client and rate limiter.
+        """
+        self.client = cohere.ClientV2(api_key)
+        self.queue = deque()
+        self.last_called_time = []
+        self.rate_limit = 10  # 10 calls per minute
+
+    def _can_call_api(self) -> bool:
+        """
+        Check whether a new API call is allowed based on rate limit.
+
+        Returns:
+            bool: True if API call is allowed, False otherwise.
+        """
+        current_time = time.time()
+
+        # remove calls older than 60 seconds
+        self.last_called_time = [
+            t for t in self.last_called_time if current_time - t < 60
+        ]
+
+        return len(self.last_called_time) < self.rate_limit
+
+    def invoke(self, user_input: str) -> str:
+        """
+            Process a user request while respecting rate limits.
+        """
+        self.queue.append(user_input)
+
+        while self.queue:
+            if self._can_call_api():
+                input_text = self.queue.popleft()
+
+                response = self.client.chat(
+                    model="command-r-plus-08-2024",
+                    messages=[{"role": "user", "content": input_text}],
+                )
+
+                self.last_called_time.append(time.time())
+                return response.message.content[0].text
+
+            else:
+                time.sleep(1)
+
+
+if __name__ == "__main__":
+    llm = LLM(api_key="your-api-key-here")
+    result = llm.invoke("Hello, how are you?")
+    print(result)
